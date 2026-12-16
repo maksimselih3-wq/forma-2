@@ -2788,3 +2788,40 @@ body.chat-open:not(.kb-open) .chat-input-row { padding-bottom: max(env(safe-area
 .records-card .gift-head { flex-wrap: wrap; gap: 8px 10px; }
 .rec-btns .gift-rules-btn { white-space: nowrap; }
 .records-card .gift-head { margin-bottom: 10px; }
+
+/* ===== Пост к записи дня ===== */
+.post-open-btn { margin-top: 10px; width: 100%; }
+.post-sheet { max-height: 92vh; overflow-y: auto; }
+.post-sheet textarea { width: 100%; box-sizing: border-box; margin: 10px 0 4px; resize: vertical; min-height: 96px; }
+.post-label { margin: 14px 0 8px; }
+.post-moods { display: flex; flex-wrap: wrap; gap: 8px; }
+.mood-chip { font-size: 20px; padding: 6px 12px; }
+.post-thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
+.post-thumb { position: relative; width: 76px; height: 76px; border-radius: 12px; overflow: hidden; background: rgba(56,189,248,.08); }
+.post-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.post-thumb button[data-i] { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; line-height: 1; }
+.post-add { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.5px dashed rgba(56,189,248,.5); color: #38bdf8; font-size: 24px; background: transparent; }
+.post-add span { font-size: 11px; margin-top: 2px; }
+.post-day { margin: 10px 0; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(56,189,248,.14), rgba(56,189,248,.04)); border: 1px solid rgba(56,189,248,.28); }
+.post-day-head { font-size: 12px; font-weight: 700; letter-spacing: .02em; color: #38bdf8; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.post-day .wk-body { margin-top: 4px; }
+.post-day .wk-chips { margin-top: 0; }
+.wk-post .post-main { margin: 10px 0 6px; }
+.post-mood { font-size: 34px; line-height: 1.1; margin-bottom: 4px; }
+.post-text { font-size: 16px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.post-photos { display: grid; gap: 4px; margin: 10px 0; border-radius: 14px; overflow: hidden; }
+.post-photos.n1 { grid-template-columns: 1fr; }
+.post-photos.n2, .post-photos.n4 { grid-template-columns: 1fr 1fr; }
+.post-photos.n3 { grid-template-columns: 1fr 1fr; }
+.post-photos.n3 .post-ph:first-child { grid-column: 1 / -1; }
+.post-ph { padding: 0; border: 0; background: rgba(56,189,248,.08); display: block; aspect-ratio: 1 / 1; }
+.post-photos.n1 .post-ph { aspect-ratio: 4 / 3; }
+.post-photos.n3 .post-ph:first-child { aspect-ratio: 16 / 9; }
+.post-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.post-edit { background: none; border: 0; color: #38bdf8; font-size: 13px; padding: 4px 0 8px; }
+.photo-view { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.94); display: flex; align-items: center; justify-content: center; }
+.photo-view.hidden { display: none; }
+.photo-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.photo-view-close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); right: 14px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 18px; }
+.posts-card .wk-card { box-shadow: none; margin: 0 0 12px; padding: 0; background: transparent; border: 0; }
+.posts-card .wk-card + .wk-card { border-top: 1px solid rgba(255,255,255,.08); padding-top: 12px; }
