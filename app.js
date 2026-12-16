@@ -419,8 +419,8 @@ function durLabel(sec) {
 }
 
 // ---------- Старты и личные рекорды ----------
-const COMP_DISCIPLINES = ['60 м', '100 м', '200 м', '400 м', '800 м', '1500 м', '3000 м', '5000 м', '10 000 м',
-  '60 м с/б', '100 м с/б', '110 м с/б', '400 м с/б', '3000 м с/п', 'Полумарафон', 'Марафон',
+const COMP_DISCIPLINES = ['60 м', '100 м', '200 м', '300 м', '400 м', '600 м', '800 м', '1000 м', '1500 м', 'Миля', '2000 м', '3000 м', '5000 м', '10 000 м',
+  '60 м с/б', '100 м с/б', '110 м с/б', '400 м с/б', '2000 м с/п', '3000 м с/п', 'Эстафета 4×100 м', 'Эстафета 4×400 м', 'Кросс', 'Полумарафон', 'Марафон',
   'Длина', 'Тройной', 'Высота', 'Шест', 'Ядро', 'Диск', 'Копьё', 'Молот'];
 
 // Прыжки и метания - «больше = лучше» (метры), бег - «меньше = лучше» (время)
@@ -447,32 +447,78 @@ function manualAsWorkouts() {
     competition: { discipline: r.discipline, result: r.result, name: r.note || '' },
   }));
 }
+// Старты записи: новые записи хранят список starts (день соревнований), старые - один старт прямо в записи
+function compStarts(c) {
+  if (!c || typeof c !== 'object') return [];
+  if (Array.isArray(c.starts) && c.starts.length) return c.starts;
+  return c.discipline || c.result ? [{ discipline: c.discipline, result: c.result, place: c.place }] : [];
+}
+const COMP_STAGES = ['Забег', 'Четвертьфинал', 'Полуфинал', 'Финал'];
+const isHeightEvent = (d) => /высот|шест/i.test(d || '');
+const isHorizontalJump = (d) => /длин|тройн/i.test(d || '');
+// ветер показываем в беге до 200 м (и с барьерами) - там он влияет на зачёт рекорда
+function needsWind(d) {
+  if (higherIsBetter(d)) return false;
+  const m = String(d || '').replace(/\s/g, '').match(/^(\d+)м/i);
+  return !!m && Number(m[1]) <= 200;
+}
+const numOrNull = (r) => { const t = String(r ?? '').trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : null; };
+// лучший результат по попыткам (прыжки, метания): «x» - заступ, «-» - пропуск
+function bestAttempt(attempts) {
+  let best = null;
+  (attempts || []).forEach((a) => { const v = numOrNull(a.r); if (v != null && (!best || v > best.v)) best = { v, a }; });
+  return best;
+}
+// самая высокая взятая высота
+function bestHeight(heights) {
+  let best = null;
+  (heights || []).forEach((h) => { const v = numOrNull(h.h); if (v != null && h.o && h.o !== 'x' && (!best || v > best.v)) best = { v, h }; });
+  return best;
+}
+// Лучший результат в каждой дисциплине (по моим записям; учитываются все старты каждого дня)
 function bestResults(list = [...myWorkouts, ...manualAsWorkouts()]) {
   const best = {};
   list.forEach((w) => {
-    const c = w.competition;
-    if (!c?.discipline || !c?.result) return;
-    const v = parseResult(c.result, c.discipline);
-    if (v == null) return;
-    const key = disciplineKey(c.discipline);
-    const cur = best[key];
-    if (!cur || (higherIsBetter(c.discipline) ? v > cur.value : v < cur.value)) best[key] = { value: v, w };
+    compStarts(w.competition).forEach((c) => {
+      if (!c?.discipline || !c?.result) return;
+      const v = parseResult(c.result, c.discipline);
+      if (v == null) return;
+      const key = disciplineKey(c.discipline);
+      const cur = best[key];
+      if (!cur || (higherIsBetter(c.discipline) ? v > cur.value : v < cur.value)) best[key] = { value: v, w, c };
+    });
   });
   return best;
 }
-// Этот старт - личный рекорд? (лучше всех прошлых стартов в этой дисциплине; первый старт тоже рекорд)
-function isPersonalBest(w) {
-  const c = w?.competition;
-  if (!c?.discipline || !c?.result) return false;
-  const v = parseResult(c.result, c.discipline);
-  if (v == null) return false;
+// Какой старт записи - личный рекорд (лучший в своей дисциплине за день и лучше всех прошлых стартов); null, если таких нет
+function pbStarts(w) {
+  const mine = compStarts(w?.competition).filter((c) => c?.discipline && c?.result && parseResult(c.result, c.discipline) != null);
+  if (!mine.length) return [];
   const others = [...myWorkouts, ...manualAsWorkouts()].filter((x) => x.id !== w.id && x.date <= w.date);
-  const prev = bestResults(others)[disciplineKey(c.discipline)];
-  return !prev || (higherIsBetter(c.discipline) ? v > prev.value : v < prev.value);
+  const prevBest = bestResults(others);
+  const dayBest = bestResults([{ id: w.id, date: w.date, competition: { starts: mine } }]);
+  return Object.entries(dayBest).filter(([key, { value, c }]) => {
+    const prev = prevBest[key];
+    return !prev || (higherIsBetter(c.discipline) ? value > prev.value : value < prev.value);
+  }).map(([, x]) => x.c);
+}
+function isPersonalBest(w) { return pbStarts(w).length > 0; }
+// Один старт строкой: «60 м · финал · 7.12 (+0.8) · 1 место»
+function startLine(c) {
+  if (!c) return '';
+  const res = c.result ? `${c.result}${c.wind ? ` (${/^[+-]/.test(c.wind) ? '' : '+'}${c.wind})` : ''}` : '';
+  return [c.discipline, c.stage ? c.stage.toLowerCase() : '', res, c.place ? `${c.place} место` : ''].filter(Boolean).join(' · ');
+}
+// Попытки и высоты строкой: «7.12 / x / 7.30» или «1.80 с 1-й · 1.85 с 3-й · 1.90 не взял»
+function attemptsLine(c) {
+  if (Array.isArray(c?.attempts) && c.attempts.length) return c.attempts.map((a) => a.r + (a.w ? ` (${a.w})` : '')).join(' / ');
+  if (Array.isArray(c?.heights) && c.heights.length) return c.heights.map((h) => `${h.h} ${h.o === 'x' ? 'не взял' : `с ${h.o}-й`}`).join(' · ');
+  return '';
 }
 function competitionLine(c) {
   if (!c) return '';
-  return [c.name, [c.discipline, c.result].filter(Boolean).join(' - '), c.place ? `${c.place} место` : ''].filter(Boolean).join(' · ');
+  const st = compStarts(c);
+  return [c.name, st.map(startLine).join('; ')].filter(Boolean).join(' · ');
 }
 function entryKindLabel(w) {
   if (w.type === 'rest') return 'Отдых';
@@ -647,16 +693,11 @@ const FORM_TEMPLATE = `
   </div>
 
   <section class="card comp-card hidden" data-f="compFields">
-    <div class="card-label">${ico('trophy')}Старт</div>
+    <div class="card-label">${ico('trophy')}Соревнования</div>
     <input type="text" data-f="compName" maxlength="80" placeholder="Соревнование: например, Первенство города" />
-    <div class="card-label comp-sub">Дисциплина</div>
-    <div class="comp-chips" data-f="compChips"></div>
-    <input type="text" data-f="compDiscipline" maxlength="40" placeholder="Или напиши свою" />
-    <div class="comp-row">
-      <label class="hr-field"><span>Результат</span><input type="text" data-f="compResult" maxlength="20" inputmode="decimal" placeholder="10.95" /></label>
-      <label class="hr-field"><span>Место <i class="optional">необяз.</i></span><input type="number" data-f="compPlace" inputmode="numeric" min="1" max="9999" placeholder="—" /></label>
-    </div>
-    <div class="muted hr-hint">Бег - в секундах или мин:сек (1:58.4), прыжки и метания - в метрах (7.12). Лучший результат в каждой дисциплине попадёт в «Рекорды» профиля.</div>
+    <div data-f="startList"></div>
+    <button type="button" class="add-btn comp-add" data-f="addStart">+ Ещё старт в этот день</button>
+    <div class="muted hr-hint">Забег, полуфинал, финал, другая дистанция - добавляй каждый старт отдельно. Бег - в секундах или мин:сек (1:58.4), прыжки и метания - в метрах (7.12). Лучший результат в каждой дисциплине попадёт в «Рекорды» профиля.</div>
   </section>
 
   <div data-f="trainingFields">
@@ -1002,24 +1043,140 @@ function createWorkoutForm(root, { getDate = () => null } = {}) {
     f('notes').placeholder = type === 'rest' ? 'Как отдыхал, как самочувствие, что болит…' : 'Как прошло, что заметил...';
   }
 
-  // --- старт: быстрый выбор дисциплины ---
-  function paintCompChips() {
-    const cur = f('compDiscipline').value.trim();
-    f('compChips').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.textContent === cur));
+  // --- день соревнований: список стартов ---
+  const newStart = (o) => ({ discipline: '', stage: '', result: '', place: '', wind: '', attempts: [], heights: [], manual: false, open: false, ...o });
+  let starts = [newStart({ open: true })];
+  const ATT_COUNT = 6;
+  const attCells = (st) => Array.from({ length: ATT_COUNT }, (_, i) => ({ r: st.attempts[i]?.r || '', w: st.attempts[i]?.w || '' }));
+  // результат старта считается сам по попыткам или высотам (пока ты не поправил его руками)
+  function autoResult(st) {
+    if (st.manual) return;
+    let res = '';
+    if (isHeightEvent(st.discipline) && st.heights.length) {
+      const b = bestHeight(st.heights); res = b ? b.h.h : '';
+    } else if (higherIsBetter(st.discipline) && st.attempts.some((x) => x.r)) {
+      const b = bestAttempt(st.attempts);
+      res = b ? b.a.r : '';
+      if (b && isHorizontalJump(st.discipline)) st.wind = b.a.w || '';
+    }
+    st.result = res;
   }
-  f('compChips').innerHTML = COMP_DISCIPLINES.map((d) => `<button type="button" class="chip">${esc(d)}</button>`).join('');
-  f('compChips').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
-    f('compDiscipline').value = f('compDiscipline').value.trim() === c.textContent ? '' : c.textContent;
-    paintCompChips();
-  }));
-  f('compDiscipline').addEventListener('input', paintCompChips);
+  function renderStarts() {
+    const box = f('startList');
+    box.innerHTML = '';
+    starts.forEach((st, i) => {
+      const el = document.createElement('div');
+      el.className = 'start-card';
+      const field = higherIsBetter(st.discipline);
+      const height = isHeightEvent(st.discipline);
+      const wind = needsWind(st.discipline);
+      el.innerHTML = `
+        <div class="start-head">
+          <b>Старт ${i + 1}</b>
+          ${starts.length > 1 ? '<button type="button" class="start-del" aria-label="Убрать старт">✕</button>' : ''}
+        </div>
+        <button type="button" class="start-disc ${st.discipline ? 'set' : ''}">${st.discipline ? esc(st.discipline) : 'Выбери дисциплину'}<span class="start-caret">▾</span></button>
+        <div class="start-disc-panel ${st.open ? '' : 'hidden'}">
+          <div class="comp-chips wrap">${COMP_DISCIPLINES.map((d) => `<button type="button" class="chip${d === st.discipline ? ' active' : ''}" data-d="${esc(d)}">${esc(d)}</button>`).join('')}</div>
+          <input type="text" class="s-disc" maxlength="40" placeholder="Или впиши любую: 1200 м, 2 км..." value="${esc(COMP_DISCIPLINES.includes(st.discipline) ? '' : st.discipline)}" />
+        </div>
+        <div class="stage-chips">${COMP_STAGES.map((g) => `<button type="button" class="chip${g === st.stage ? ' active' : ''}" data-g="${g}">${g}</button>`).join('')}</div>
+        ${height ? `
+        <div class="att-title">Высоты <i class="optional">необяз.</i></div>
+        <div class="h-list">${st.heights.map((h, k) => `
+          <div class="h-row" data-k="${k}">
+            <input type="text" class="h-val" inputmode="decimal" maxlength="6" placeholder="1.80" value="${esc(h.h)}" />
+            ${['1', '2', '3', 'x'].map((o) => `<button type="button" class="chip h-o${h.o === o ? ' active' : ''}" data-o="${o}">${o === 'x' ? '✕' : o + '-я'}</button>`).join('')}
+            <button type="button" class="h-del" aria-label="Убрать высоту">✕</button>
+          </div>`).join('')}</div>
+        <button type="button" class="add-btn h-add">+ Высота</button>
+        <div class="muted hr-hint">Нажми, с какой попытки взял высоту (1-я, 2-я, 3-я) или ✕, если не взял. Результат посчитается сам.</div>` : field ? `
+        <div class="att-title">Попытки <i class="optional">необяз.</i></div>
+        <div class="att-grid">${attCells(st).map((a, k) => `
+          <div class="att-cell" data-k="${k}">
+            <input type="text" class="a-r" inputmode="decimal" maxlength="6" placeholder="${k + 1}" value="${esc(a.r)}" />
+            ${isHorizontalJump(st.discipline) ? `<input type="text" class="a-w" inputmode="decimal" maxlength="5" placeholder="м/с" value="${esc(a.w)}" />` : ''}
+          </div>`).join('')}</div>
+        <div class="att-quick"><button type="button" class="chip" data-q="x">x - заступ</button><button type="button" class="chip" data-q="-">- пропуск</button></div>
+        <div class="muted hr-hint">Впиши результат каждой попытки в метрах. Нажми на пустое поле и на «x» или «-», если был заступ или пропуск. Лучший результат посчитается сам.</div>` : ''}
+        <div class="comp-row ${wind ? 'with-wind' : ''}">
+          <label class="hr-field"><span>Результат</span><input type="text" class="s-res" maxlength="20" inputmode="decimal" placeholder="${field ? '7.12' : '10.95'}" value="${esc(st.result)}" /></label>
+          <label class="hr-field"><span>Место <i class="optional">необяз.</i></span><input type="number" class="s-place" inputmode="numeric" min="1" max="9999" placeholder="—" value="${esc(st.place)}" /></label>
+          ${wind ? `<label class="hr-field"><span>Ветер, м/с <i class="optional">необяз.</i></span><input type="text" class="s-wind" inputmode="decimal" maxlength="5" placeholder="+1.2" value="${esc(st.wind)}" /></label>` : ''}
+        </div>`;
+      const q = (sel) => el.querySelector(sel);
+      const syncRes = () => { const r = q('.s-res'); if (r) r.value = st.result; const w = q('.s-wind'); if (w) w.value = st.wind; };
+      q('.start-disc').addEventListener('click', () => { st.open = !st.open; renderStarts(); });
+      q('.start-del')?.addEventListener('click', () => { starts.splice(i, 1); renderStarts(); });
+      el.querySelectorAll('.start-disc-panel .chip').forEach((c) => c.addEventListener('click', () => {
+        st.discipline = st.discipline === c.dataset.d ? '' : c.dataset.d; st.open = false; st.manual = false; autoResult(st); renderStarts();
+      }));
+      q('.s-disc').addEventListener('input', (e) => { st.discipline = e.target.value.trim(); });
+      q('.s-disc').addEventListener('change', () => { st.manual = false; autoResult(st); renderStarts(); });
+      el.querySelectorAll('.stage-chips .chip').forEach((c) => c.addEventListener('click', () => {
+        st.stage = st.stage === c.dataset.g ? '' : c.dataset.g;
+        el.querySelectorAll('.stage-chips .chip').forEach((x) => x.classList.toggle('active', x.dataset.g === st.stage));
+      }));
+      q('.s-res').addEventListener('input', (e) => { st.result = e.target.value; st.manual = !!e.target.value; });
+      q('.s-place').addEventListener('input', (e) => { st.place = e.target.value; });
+      q('.s-wind')?.addEventListener('input', (e) => { st.wind = e.target.value; });
+      // попытки
+      let lastAtt = null;
+      el.querySelectorAll('.att-cell').forEach((cell) => {
+        const k = Number(cell.dataset.k);
+        const upd = () => {
+          const cells = attCells(st);
+          cells[k] = { r: cell.querySelector('.a-r').value.trim(), w: cell.querySelector('.a-w')?.value.trim() || '' };
+          // пустые попытки в середине сохраняем (чтобы номера не съезжали), пустой хвост отрезаем
+          st.attempts = cells.slice(0, Math.max(0, ...cells.map((x, j) => (x.r ? j + 1 : 0))));
+          autoResult(st); syncRes();
+        };
+        cell.querySelectorAll('input').forEach((inp) => { inp.addEventListener('input', upd); inp.addEventListener('focus', () => { lastAtt = cell.querySelector('.a-r'); }); });
+      });
+      el.querySelectorAll('.att-quick .chip').forEach((c) => c.addEventListener('click', () => {
+        const target = lastAtt || [...el.querySelectorAll('.a-r')].find((x) => !x.value);
+        if (!target) return;
+        target.value = c.dataset.q; target.dispatchEvent(new Event('input'));
+        const nxt = [...el.querySelectorAll('.a-r')].find((x) => !x.value);
+        lastAtt = nxt || null; nxt?.focus();
+      }));
+      // высоты
+      el.querySelectorAll('.h-row').forEach((row) => {
+        const k = Number(row.dataset.k);
+        row.querySelector('.h-val').addEventListener('input', (e) => { st.heights[k].h = e.target.value.trim(); autoResult(st); syncRes(); });
+        row.querySelectorAll('.h-o').forEach((c) => c.addEventListener('click', () => {
+          st.heights[k].o = st.heights[k].o === c.dataset.o ? '' : c.dataset.o;
+          row.querySelectorAll('.h-o').forEach((x) => x.classList.toggle('active', x.dataset.o === st.heights[k].o));
+          autoResult(st); syncRes();
+        }));
+        row.querySelector('.h-del').addEventListener('click', () => { st.heights.splice(k, 1); autoResult(st); renderStarts(); });
+      });
+      q('.h-add')?.addEventListener('click', () => {
+        const last = bestHeight(st.heights) || numOrNull(st.heights[st.heights.length - 1]?.h) != null && { v: numOrNull(st.heights[st.heights.length - 1].h) };
+        const next = last ? (Math.round((last.v + 0.05) * 100) / 100).toFixed(2) : '';
+        st.heights.push({ h: next, o: '' }); renderStarts();
+      });
+      box.appendChild(el);
+    });
+    f('addStart').classList.toggle('hidden', starts.length >= 12);
+  }
+  f('addStart').addEventListener('click', () => {
+    starts.push(newStart({ open: true }));
+    renderStarts();
+    f('startList').lastElementChild?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
   function setCompetition(c) {
     f('compName').value = c?.name || '';
-    f('compDiscipline').value = c?.discipline || '';
-    f('compResult').value = c?.result || '';
-    f('compPlace').value = c?.place || '';
-    paintCompChips();
+    const list = compStarts(c).map((x) => newStart({
+      discipline: x.discipline || '', stage: x.stage || '', result: x.result || '', place: x.place || '', wind: x.wind || '',
+      attempts: (x.attempts || []).map((a) => ({ r: a.r || '', w: a.w || '' })),
+      heights: (x.heights || []).map((h) => ({ h: h.h || '', o: h.o || '' })),
+      manual: !!x.result,
+    }));
+    starts = list.length ? list : [newStart({ open: true })];
+    renderStarts();
   }
+  renderStarts();
 
   // --- «помощники» сверху формы: свёрнуты, открываются плавно, по одному ---
   function openAssist(name) {
@@ -1362,22 +1519,32 @@ function createWorkoutForm(root, { getDate = () => null } = {}) {
       growAll(root);
   }
 
+  // что отправляем на сервер: список стартов + поля первого старта (для совместимости со старыми записями)
+  function compPayload() {
+    const list = starts.filter((x) => x.discipline.trim() || x.result.trim()).map((x) => ({
+      discipline: x.discipline.trim(), stage: x.stage, result: x.result.trim(), place: x.place, wind: x.wind.trim(),
+      attempts: x.attempts.filter((a) => a.r), heights: x.heights.filter((h) => h.h && h.o),
+    }));
+    const first = list[0] || {};
+    return { name: f('compName').value, discipline: first.discipline || '', result: first.result || '', place: first.place || '', starts: list };
+  }
+
   return {
     get type() { return type; },
     get mode() { return mode; },
     // что не так с заполнением (или пусто, если всё хорошо)
     problem() {
-      if (mode === 'competition' && (!f('compDiscipline').value.trim() || !f('compResult').value.trim())) {
-        return 'Укажи дисциплину и результат старта 🏆';
+      if (mode === 'competition') {
+        const filled = starts.filter((x) => x.discipline.trim() || x.result.trim());
+        if (!filled.length) return 'Укажи дисциплину и результат старта 🏆';
+        const bad = filled.findIndex((x) => !x.discipline.trim() || !x.result.trim());
+        if (bad >= 0) return `${filled.length > 1 ? `Старт ${starts.indexOf(filled[bad]) + 1}: ` : ''}укажи дисциплину и результат 🏆`;
       }
       return '';
     },
     getPayload() {
       return {
-        competition: mode === 'competition' ? {
-          name: f('compName').value, discipline: f('compDiscipline').value,
-          result: f('compResult').value, place: f('compPlace').value,
-        } : null,
+        competition: mode === 'competition' ? compPayload() : null,
         type,
         warmup: f('warmup').value,
         cooldown: f('cooldown').value,
@@ -1837,7 +2004,7 @@ $('saveBtn').addEventListener('click', async () => {
     if (savedW && isPersonalBest(savedW)) {
       haptic('heavy');
       setTimeout(() => haptic('success'), 180);
-      showDialog({ icon: 'trophy', title: 'Личный рекорд! 🎉', text: `${savedW.competition.discipline} - ${savedW.competition.result}. Так держать!`, ok: 'Ура!' });
+      showDialog({ icon: 'trophy', title: 'Личный рекорд! 🎉', text: `${pbStarts(savedW).map((c) => `${c.discipline} - ${c.result}`).join(', ')}. Так держать!`, ok: 'Ура!' });
     } else {
       haptic('success');
     }
@@ -3248,7 +3415,13 @@ function formatExercise(e) {
 
 function buildDetailLines(w) {
   const lines = [];
-  if (w.type === 'training' && w.competition) lines.push(`🏆 ${competitionLine(w.competition)}`);
+  if (w.type === 'training' && w.competition) {
+    const st = compStarts(w.competition);
+    if (st.length > 1 || st.some((c) => attemptsLine(c))) {
+      lines.push(`🏆 ${w.competition.name || 'Соревнования'}`);
+      st.forEach((c) => { lines.push(`• ${startLine(c)}`); const at = attemptsLine(c); if (at) lines.push(`   ${at}`); });
+    } else lines.push(`🏆 ${competitionLine(w.competition)}`);
+  }
   if (w.type === 'training' && w.start_time) lines.push(`🕒 ${w.start_time}${w.end_time ? '–' + w.end_time : ''}`);
   if (w.type === 'training' && (w.place || w.altitude_m != null)) lines.push(`📍 ${w.place || 'Место'}${w.altitude_m != null && w.altitude_m >= 300 ? ` · ${w.altitude_m} м` : ''}${w.camp ? ' · сбор' : ''}`);
   if (w.type === 'training') {
@@ -4640,19 +4813,18 @@ function renderRecords() {
   if (!box) return;
   const best = Object.values(bestResults());
   const order = (d) => { const i = COMP_DISCIPLINES.findIndex((x) => disciplineKey(x) === disciplineKey(d)); return i < 0 ? 999 : i; };
-  best.sort((a, b) => order(a.w.competition.discipline) - order(b.w.competition.discipline));
+  best.sort((a, b) => order(a.c.discipline) - order(b.c.discipline));
   if (!best.length) {
     box.innerHTML = '<div class="muted records-empty">Нажми «＋ Добавить» и внеси свои лучшие результаты - или отметь «Старт» в записи, и рекорд появится здесь сам.</div>';
     return;
   }
   box.innerHTML = '';
-  best.forEach(({ w }) => {
-    const c = w.competition;
+  best.forEach(({ w, c }) => {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'record-row';
     const when = w.manual && w.date === '1900-01-01' ? '' : formatDayMonth(w.date);
-    const sub = [when, c.name, w.manual ? 'вручную' : ''].filter(Boolean).join(' · ');
+    const sub = [when, w.competition?.name, w.manual ? 'вручную' : ''].filter(Boolean).join(' · ');
     row.innerHTML = `
       <span class="record-disc">${esc(c.discipline)}</span>
       <span class="record-main">
@@ -4771,7 +4943,7 @@ function volumeKm(w) {
   (Array.isArray(w.sets) ? w.sets : []).forEach((s) => { m += (Number(s.distance_m) || 0) * repsCount(s.reps); });
   m += textMeters([w.warmup, w.cooldown].filter(Boolean).join('\n'));
   // старт: дистанция из дисциплины («5000 м», «10 км»)
-  if (w.competition && w.competition.discipline) m += textMeters(w.competition.discipline);
+  if (w.competition) compStarts(w.competition).forEach((c) => { if (c.discipline) m += /миля/i.test(c.discipline) ? 1609 : textMeters(c.discipline); });
   // километраж только в заметках («12 км, с вставками…») - берём его; и в полях, и в заметках - большее (без двойного счёта)
   m = Math.max(m, textMaxMeters(w.notes));
   return m / 1000;
@@ -5555,7 +5727,8 @@ async function drawStoryCard(w) {
     ctx.fillText(c0.result, X, y);
     ctx.restore();
     y += 110;
-    const sub = [c0.place ? `${c0.place} место` : '', c0.name].filter(Boolean).join(' · ');
+    const extra = compStarts(c0).length - 1;
+    const sub = [c0.place ? `${c0.place} место` : '', c0.name, extra > 0 ? `+ ещё ${extra} ${extra === 1 ? 'старт' : extra < 5 ? 'старта' : 'стартов'}` : ''].filter(Boolean).join(' · ');
     if (sub) {
       ctx.font = `600 46px ${BODY}`; ctx.fillStyle = '#d9dde6';
       wrapLines(ctx, sub, CW, 2).forEach((l) => { ctx.fillText(l, X, y); y += 62; });
@@ -5976,7 +6149,7 @@ function goalProgress(g) {
       done = higherIsBetter(g.discipline) ? best.value >= tv : best.value <= tv;
       frac = done ? 1 : Math.max(0, Math.min(0.95, higherIsBetter(g.discipline) ? best.value / tv : tv / best.value));
     }
-    return { title: `${g.discipline} - ${g.target}`, now: best ? `лучший: ${best.w.competition.result}${done ? ' - цель взята! 🏆' : ''}` : 'рекорда пока нет', frac, icon: 'trophy' };
+    return { title: `${g.discipline} - ${g.target}`, now: best ? `лучший: ${best.c.result}${done ? ' - цель взята! 🏆' : ''}` : 'рекорда пока нет', frac, icon: 'trophy' };
   }
   if (g.kind === 'weight') {
     const start = g.start_num, target = g.target_num, now = myWeightKg;
@@ -6271,11 +6444,13 @@ function renderChallenges() {
 function pbCount() {
   const best = {};
   let n = 0;
-  myWorkouts.filter((w) => w.competition?.result).sort((a, b) => a.date.localeCompare(b.date)).forEach((w) => {
-    const c = w.competition, v = parseResult(c.result, c.discipline);
-    if (v == null) return;
-    const k = disciplineKey(c.discipline), cur = best[k];
-    if (cur == null || (higherIsBetter(c.discipline) ? v > cur : v < cur)) { best[k] = v; n++; }
+  myWorkouts.filter((w) => compStarts(w.competition).length).sort((a, b) => a.date.localeCompare(b.date)).forEach((w) => {
+    compStarts(w.competition).forEach((c) => {
+      const v = parseResult(c.result, c.discipline);
+      if (v == null) return;
+      const k = disciplineKey(c.discipline), cur = best[k];
+      if (cur == null || (higherIsBetter(c.discipline) ? v > cur : v < cur)) { best[k] = v; n++; }
+    });
   });
   return n;
 }
