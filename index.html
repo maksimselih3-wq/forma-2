@@ -142,7 +142,7 @@
     });
   })();
 </script>
-<link rel="stylesheet" href="style.css?v=116" />
+<link rel="stylesheet" href="style.css?v=117" />
 </head>
 <body>
 <div id="statusFade" aria-hidden="true"></div>
@@ -403,7 +403,10 @@
     <section class="card records-card" id="recordsCard">
       <div class="gift-head">
         <div class="card-label"><i data-ico="trophy"></i>Личные рекорды</div>
-        <button type="button" class="gift-rules-btn" id="recordAddBtn">＋ Добавить</button>
+        <span class="rec-btns">
+          <button type="button" class="gift-rules-btn" id="allStartsBtn">Все старты</button>
+          <button type="button" class="gift-rules-btn" id="recordAddBtn">＋ Добавить</button>
+        </span>
       </div>
       <div id="recordsList"></div>
     </section>
@@ -755,6 +758,17 @@
       <div class="sheet-title" id="dayTitle"></div>
       <div id="dayList"></div>
       <button type="button" class="sheet-btn muted-btn" id="dayClose">Закрыть</button>
+    </div>
+  </div>
+
+  <!-- Все старты: полная история соревнований -->
+  <div id="startsAllSheet" class="sheet-backdrop hidden">
+    <div class="sheet day-sheet">
+      <div class="sheet-title">🏆 Все старты</div>
+      <div class="muted center sa-summary" id="saSummary"></div>
+      <div class="comp-chips sa-chips" id="saChips"></div>
+      <div id="saList"></div>
+      <button type="button" class="sheet-btn muted-btn" id="saClose">Закрыть</button>
     </div>
   </div>
 
@@ -1652,7 +1666,7 @@
     // запускаем приложение, как только готов скрипт Telegram (или вышло время ожидания)
     (window.__tgWait || Promise.resolve()).then(function () {
       var s = document.createElement('script');
-      s.src = 'app.js?v=138';
+      s.src = 'app.js?v=139';
       document.body.appendChild(s);
     });
   </script>
