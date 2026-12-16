@@ -2734,3 +2734,35 @@ body.chat-open:not(.kb-open) .chat-section {
   padding-bottom: 6px;
 }
 body.chat-open:not(.kb-open) .chat-input-row { padding-bottom: max(env(safe-area-inset-bottom, 0px) - 8px, 4px); }
+
+/* ---------- День соревнований: список стартов ---------- */
+.start-card { margin-top: 14px; padding: 12px; border-radius: 16px; border: 1px solid rgba(255, 196, 77, 0.25); background: rgba(var(--ink), 0.03); }
+.start-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin-bottom: 10px; color: var(--text); }
+.start-del, .h-del { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--input); color: var(--muted); font-size: 13px; cursor: pointer; flex: 0 0 auto; }
+.start-disc {
+  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--input);
+  color: var(--muted); font-size: 15px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.start-disc.set { color: var(--text); }
+.start-caret { color: var(--muted); font-size: 12px; }
+.start-disc-panel { margin-top: 10px; }
+.comp-chips.wrap { flex-wrap: wrap; overflow: visible; margin: 0 0 10px; padding: 0; }
+.stage-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -2px 0; padding: 0 2px 2px; }
+.stage-chips::-webkit-scrollbar { display: none; }
+.stage-chips .chip { flex: 0 0 auto; white-space: nowrap; padding: 7px 12px; }
+.att-title { margin: 14px 0 8px; font-size: 13px; color: var(--muted); }
+.att-title .optional { font-style: normal; font-size: 11px; }
+.att-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.att-cell { display: flex; flex-direction: column; gap: 4px; }
+.att-cell input { padding: 10px 6px; text-align: center; font-size: 15px; width: 100%; }
+.att-cell .a-w { font-size: 12px; padding: 6px 4px; }
+.att-quick { display: flex; gap: 8px; margin-top: 8px; }
+.att-quick .chip { padding: 6px 12px; font-size: 12px; }
+.h-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.h-row { display: flex; align-items: center; gap: 6px; }
+.h-row .h-val { width: 76px; flex: 0 0 76px; padding: 9px 6px; text-align: center; font-size: 15px; }
+.h-row .h-o { padding: 7px 0; flex: 1 1 0; text-align: center; font-size: 12px; min-width: 0; }
+.comp-add { margin-top: 12px; }
+.comp-row.with-wind { grid-template-columns: 1.2fr 0.8fr 1fr; }
+.comp-row.with-wind .hr-field span { font-size: 11px; }
