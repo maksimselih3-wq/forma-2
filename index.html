@@ -142,7 +142,7 @@
     });
   })();
 </script>
-<link rel="stylesheet" href="style.css?v=117" />
+<link rel="stylesheet" href="style.css?v=118" />
 </head>
 <body>
 <div id="statusFade" aria-hidden="true"></div>
@@ -411,6 +411,15 @@
       <div id="recordsList"></div>
     </section>
 
+
+    <!-- Мои посты -->
+    <section class="card posts-card hidden" id="myPostsCard">
+      <div class="gift-head">
+        <div class="card-label">📣 Мои посты</div>
+        <span class="muted" id="myPostsCount"></span>
+      </div>
+      <div id="myPostsList"></div>
+    </section>
 
     <!-- Календарь стартов -->
     <section class="card starts-card" id="startsCard">
@@ -760,6 +769,32 @@
       <button type="button" class="sheet-btn muted-btn" id="dayClose">Закрыть</button>
     </div>
   </div>
+
+  <!-- Пост к записи дня -->
+  <div id="postSheet" class="sheet-backdrop hidden">
+    <div class="sheet post-sheet">
+      <div class="sheet-title">📣 Пост о дне</div>
+      <div class="post-day post-preview" id="postPreview"></div>
+      <textarea id="postText" rows="4" maxlength="1000" placeholder="Как прошёл день? Что получилось, что нет, о чём думаешь…"></textarea>
+      <div class="card-label post-label">Настроение <span class="optional">необяз.</span></div>
+      <div class="post-moods" id="postMoods"></div>
+      <div class="card-label post-label">Фото <span class="optional">до 4</span></div>
+      <div class="post-thumbs" id="postThumbs"></div>
+      <input type="file" id="postFile" accept="image/*" multiple class="hidden" />
+      <div class="card-label post-label">Кому показать этот день</div>
+      <div class="segmented seg-3" id="postVis">
+        <button type="button" class="seg-btn" data-vis="public">Друзьям</button>
+        <button type="button" class="seg-btn" data-vis="custom">Выбранным</button>
+        <button type="button" class="seg-btn" data-vis="private">Только мне</button>
+      </div>
+      <div class="muted hr-hint" id="postVisHint"></div>
+      <div class="status-msg" id="postStatus"></div>
+      <button type="button" class="primary-btn" id="postSave">Опубликовать</button>
+      <button type="button" class="sheet-btn danger-btn hidden" id="postDelete">Убрать пост</button>
+      <button type="button" class="sheet-btn muted-btn" id="postCancel">Отмена</button>
+    </div>
+  </div>
+  <div id="photoView" class="photo-view hidden"><img alt="" /><button type="button" class="photo-view-close" aria-label="Закрыть">✕</button></div>
 
   <!-- Все старты: полная история соревнований -->
   <div id="startsAllSheet" class="sheet-backdrop hidden">
@@ -1553,6 +1588,7 @@
       <button id="editShareBtn" class="ghost-btn" type="button"><i data-ico="share"></i> Поделиться</button>
       <button id="editDeleteBtn" class="ghost-btn danger" type="button"><i data-ico="trash"></i> Удалить</button>
     </div>
+    <button id="editPostBtn" class="ghost-btn wide post-open-btn" type="button">📣 Пост - рассказать друзьям о дне</button>
     <div id="editStatusMsg" class="status-msg"></div>
     <div class="ai-box hidden" id="editFeedback"><div class="ai-box-title"><span class="fom-badge">F</span> Fom <button type="button" class="fb-refresh" id="editFbRefresh">↻ Обновить отзыв</button></div><div class="fb" id="editFeedbackText"></div></div>
 
@@ -1604,7 +1640,7 @@
       <h3>Кто мы</h3>
       <p>Forma - тренировочный дневник в Telegram. Его делает независимый разработчик (далее - «мы»). Связаться с нами можно кнопкой «Поддержка» в настройках приложения.</p>
       <h3>Какие данные мы храним</h3>
-      <p>Данные из Telegram: числовой идентификатор, имя, фамилия, username и фото профиля. Всё, что ты вносишь сам: тренировки, самочувствие, пульс, сон, цели, рекорды, старты. По желанию - анализы крови, питание, вес, травмы и добавки. Сообщения в чатах с Fom, в группах и в чатах пробежек, город и место пробежки.</p>
+      <p>Данные из Telegram: числовой идентификатор, имя, фамилия, username и фото профиля. Всё, что ты вносишь сам: тренировки, самочувствие, пульс, сон, цели, рекорды, старты. По желанию - анализы крови, питание, вес, травмы и добавки. Сообщения в чатах с Fom, в группах и в чатах пробежек, город и место пробежки. Тексты и фото постов, которые ты сам выкладываешь.</p>
       <h3>Зачем</h3>
       <p>Чтобы вести твой дневник, считать серии и достижения, показывать ленту друзьям, находить напарников для пробежек, присылать напоминания в Telegram и проводить розыгрыши.</p>
       <h3>Кто видит твои данные</h3>
@@ -1666,7 +1702,7 @@
     // запускаем приложение, как только готов скрипт Telegram (или вышло время ожидания)
     (window.__tgWait || Promise.resolve()).then(function () {
       var s = document.createElement('script');
-      s.src = 'app.js?v=139';
+      s.src = 'app.js?v=140';
       document.body.appendChild(s);
     });
   </script>
