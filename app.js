@@ -3944,6 +3944,7 @@ function goBack() {
   if (!$('friendPickSheet').classList.contains('hidden')) return $('friendPickCancel').click();
   if (!$('recordSheet').classList.contains('hidden')) return closeRecordSheet();
   if (!$('citySheet').classList.contains('hidden')) return $('cityCancel').click();
+  if (!$('startsAllSheet').classList.contains('hidden')) return $('saClose').click();
   if (!$('daySheet').classList.contains('hidden')) return $('dayClose').click();
   if (!$('goalSheet').classList.contains('hidden')) return $('gCancel').click();
   if (!$('weightSheet').classList.contains('hidden')) return $('wCancel').click();
@@ -6276,6 +6277,72 @@ function openRecordSheet() {
 }
 function closeRecordSheet() { $('recordSheet').classList.add('hidden'); }
 $('recordAddBtn').addEventListener('click', openRecordSheet);
+// ---------- Все старты: полная история соревнований (не только рекорды) ----------
+function plural(n, one, few, many) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
+}
+let allStartsFilter = '';
+function openAllStarts() {
+  allStartsFilter = '';
+  renderAllStarts();
+  $('startsAllSheet').classList.remove('hidden');
+}
+function renderAllStarts() {
+  const comps = myWorkouts.filter((w) => w.type !== 'rest' && compStarts(w.competition).length)
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.session || 1) - (a.session || 1));
+  const order = (d) => { const i = COMP_DISCIPLINES.findIndex((x) => disciplineKey(x) === disciplineKey(d)); return i < 0 ? 999 : i; };
+  const discs = [];
+  const seen = {};
+  comps.forEach((w) => compStarts(w.competition).forEach((c) => {
+    const k = disciplineKey(c.discipline);
+    if (c.discipline && !seen[k]) { seen[k] = 1; discs.push(c.discipline); }
+  }));
+  discs.sort((a, b) => order(a) - order(b));
+  const total = comps.reduce((n, w) => n + compStarts(w.competition).length, 0);
+  $('saSummary').textContent = comps.length ? `${total} ${plural(total, 'старт', 'старта', 'стартов')} · ${comps.length} ${plural(comps.length, 'день', 'дня', 'дней')} соревнований` : '';
+  const chips = $('saChips');
+  chips.innerHTML = '';
+  if (discs.length > 1) {
+    [['', 'Все']].concat(discs.map((d) => [disciplineKey(d), d])).forEach(([key, label]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (allStartsFilter === key ? ' active' : '');
+      b.textContent = label;
+      b.addEventListener('click', () => { allStartsFilter = key; renderAllStarts(); });
+      chips.appendChild(b);
+    });
+  }
+  const box = $('saList');
+  box.innerHTML = '';
+  if (!comps.length) {
+    box.innerHTML = '<div class="empty-hint">Пока нет стартов. Выбери «Старт» при записи - и здесь появится вся история соревнований.</div>';
+    return;
+  }
+  comps.forEach((w) => {
+    const pb = new Set(pbStarts(w).map((c) => disciplineKey(c.discipline) + '|' + c.result));
+    const rows = compStarts(w.competition).filter((c) => !allStartsFilter || disciplineKey(c.discipline) === allStartsFilter);
+    if (!rows.length) return;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'sa-card';
+    card.innerHTML = `
+      <div class="sa-head"><b>${esc(w.competition.name || 'Соревнования')}</b><span class="muted">${esc(formatDayMonth(w.date))}${w.date.slice(0, 4) !== String(new Date().getFullYear()) ? ' ' + w.date.slice(0, 4) : ''}</span></div>
+      ${rows.map((c) => {
+        const at = attemptsLine(c);
+        const isPb = pb.has(disciplineKey(c.discipline) + '|' + c.result);
+        return `<div class="sa-line"><span class="sa-disc">${esc(c.discipline || '')}${c.stage ? `<i>${esc(c.stage.toLowerCase())}</i>` : ''}</span>
+          <span class="sa-res">${esc(c.result || '')}${c.wind ? `<i> ${esc(/^[+-]/.test(c.wind) ? '' : '+')}${esc(c.wind)}</i>` : ''}${c.place ? `<i> · ${esc(c.place)} место</i>` : ''}${isPb ? ' <span class="pb-badge">PB</span>' : ''}</span>
+          ${at ? `<span class="sa-att">${esc(at)}</span>` : ''}</div>`;
+      }).join('')}`;
+    card.addEventListener('click', () => { $('startsAllSheet').classList.add('hidden'); openEditScreen(w.id, 'profileScreen'); });
+    box.appendChild(card);
+  });
+}
+$('allStartsBtn').addEventListener('click', openAllStarts);
+$('saClose').addEventListener('click', () => $('startsAllSheet').classList.add('hidden'));
+$('startsAllSheet').addEventListener('click', (e) => { if (e.target === $('startsAllSheet')) $('startsAllSheet').classList.add('hidden'); });
+
 $('rcCancel').addEventListener('click', closeRecordSheet);
 $('recordSheet').addEventListener('click', (e) => { if (e.target === $('recordSheet')) closeRecordSheet(); });
 $('rcSave').addEventListener('click', async () => {
