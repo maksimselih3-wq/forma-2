@@ -1856,11 +1856,13 @@ function renderEntryState() {
       <div class="btn-row">
         <button type="button" class="ghost-btn share">${ico('share')} Поделиться</button>
         <button type="button" class="ghost-btn edit">${ico('pen')} Изменить</button>
-      </div>`;
+      </div>
+      ${w.source === 'strava' ? '' : `<button type="button" class="ghost-btn wide post-open-btn post">${w.post ? '📣 Изменить пост' : '📣 Пост - рассказать друзьям о дне'}</button>`}`;
     block.querySelector('.done-summary').textContent = buildDetailLines(w).join('\n');
     if (w.ai_feedback) block.querySelector('.fb').textContent = w.ai_feedback;
     block.querySelector('.share').addEventListener('click', () => shareWorkout(w));
     block.querySelector('.edit').addEventListener('click', () => openEditScreen(w.id, 'mainScreen'));
+    block.querySelector('.post-open-btn')?.addEventListener('click', () => openPostEditor(w));
     box.appendChild(block);
   });
 
@@ -2333,6 +2335,16 @@ function buildWorkoutCard(w, { showAuthor = true } = {}) {
   if (w.rpe && w.type !== 'rest') chips.push(`<span class="wk-chip" style="color:${scaleColor(w.rpe, true)}">RPE ${esc(w.rpe)}</span>`);
   if (w.feeling && w.type !== 'rest') chips.push(`<span class="wk-chip" style="color:${scaleColor(w.feeling)}">😊 ${esc(w.feeling)}/10</span>`);
 
+  const post = w.post && (w.post.text || w.post.mood || (w.post.photos || []).length) ? w.post : null;
+  if (post) card.classList.add('wk-post');
+  const photoIds = post ? (post.photos || []) : [];
+  const postHtml = post ? `
+    <div class="post-main">
+      ${post.mood ? `<div class="post-mood">${esc(post.mood)}</div>` : ''}
+      ${post.text ? `<div class="post-text">${esc(post.text)}</div>` : ''}
+    </div>
+    ${photoIds.length ? `<div class="post-photos n${Math.min(photoIds.length, 4)}">${photoIds.map((id, i) => `<button type="button" class="post-ph" data-i="${i}"><img loading="lazy" alt="" src="${esc(postPhotoUrl(id))}" /></button>`).join('')}</div>` : ''}` : '';
+  const dayInner = `${chips.length ? `<div class="wk-chips">${chips.join('')}</div>` : ''}${lines.length ? `<div class="wk-body">${esc(lines.join('\n'))}</div>` : ''}`;
   card.innerHTML = `
     <div class="wk-head">
       ${showAuthor ? avatarHtml(w.author) : ''}
@@ -2342,9 +2354,12 @@ function buildWorkoutCard(w, { showAuthor = true } = {}) {
       </div>
       ${showAuthor && !isMine && w.author ? '<button type="button" class="more-btn wk-more" aria-label="Ещё">⋯</button>' : ''}
     </div>
-    ${chips.length ? `<div class="wk-chips">${chips.join('')}</div>` : ''}
-    ${lines.length ? `<div class="wk-body">${esc(lines.join('\n'))}</div>` : ''}`;
+    ${postHtml}
+    ${post ? (dayInner ? `<div class="post-day"><div class="post-day-head">${ico(entryKindIco(w))} ${entryKindLabel(w)}</div>${dayInner}</div>` : '') : dayInner}
+    ${post && isMine ? '<button type="button" class="post-edit">✎ Изменить пост</button>' : ''}`;
 
+  card.querySelectorAll('.post-ph').forEach((b) => b.addEventListener('click', () => openPhotoView(photoIds, Number(b.dataset.i))));
+  card.querySelector('.post-edit')?.addEventListener('click', () => openPostEditor(myWorkouts.find((x) => x.id === w.id) || w));
   card.querySelector('.wk-more')?.addEventListener('click', () => openSafety({ userId: w.user_id, name: personName(w.author), kind: 'workout', targetId: w.id }));
   const authorBtn = card.querySelector('.wk-author');
   if (authorBtn) authorBtn.addEventListener('click', () => (isMine ? openProfile() : openFriendProfile(w.user_id)));
@@ -3944,6 +3959,8 @@ function goBack() {
   if (!$('friendPickSheet').classList.contains('hidden')) return $('friendPickCancel').click();
   if (!$('recordSheet').classList.contains('hidden')) return closeRecordSheet();
   if (!$('citySheet').classList.contains('hidden')) return $('cityCancel').click();
+  if (!$('photoView').classList.contains('hidden')) return $('photoView').classList.add('hidden');
+  if (!$('postSheet').classList.contains('hidden')) return closePostSheet();
   if (!$('startsAllSheet').classList.contains('hidden')) return $('saClose').click();
   if (!$('daySheet').classList.contains('hidden')) return $('dayClose').click();
   if (!$('goalSheet').classList.contains('hidden')) return $('gCancel').click();
@@ -4810,6 +4827,7 @@ async function openFriendPicker(selected, onDone) {
 // =====================================================================
 function renderRecords() {
   try { renderGoals(); } catch (e) { /* цели обновляем вместе с рекордами (после новой записи) */ }
+  try { renderMyPosts(); } catch (e) { /* посты обновляем вместе с рекордами */ }
   const box = $('recordsList');
   if (!box) return;
   const best = Object.values(bestResults());
@@ -6277,6 +6295,157 @@ function openRecordSheet() {
 }
 function closeRecordSheet() { $('recordSheet').classList.add('hidden'); }
 $('recordAddBtn').addEventListener('click', openRecordSheet);
+
+// =====================================================================
+//  ПОСТ К ЗАПИСИ ДНЯ: свой текст, настроение, фото; показывается друзьям в ленте и у меня в профиле
+// =====================================================================
+const POST_MOODS = ['🔥', '💪', '🏆', '🥇', '😮‍💨', '😊', '🥲', '🙌', '😤', '❤️'];
+function postPhotoUrl(id) { return `${API_BASE}/api/friends/photo/${id}?auth=${encodeURIComponent(authParam())}`; }
+
+// Фото на телефоне бывает по 5-10 МБ - ужимаем до ~1280 px и нескольких сотен КБ перед отправкой
+function compressImage(file, maxSide = 1280) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k));
+        c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        let q = 0.82, out = c.toDataURL('image/jpeg', q);
+        while (out.length > 520000 && q > 0.4) { q -= 0.08; out = c.toDataURL('image/jpeg', q); }
+        URL.revokeObjectURL(url);
+        out.length > 650000 ? reject(new Error('big')) : resolve(out);
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad')); };
+    img.src = url;
+  });
+}
+
+let photoViewList = [], photoViewIdx = 0;
+function openPhotoView(ids, i) {
+  photoViewList = ids; photoViewIdx = i || 0;
+  $('photoView').querySelector('img').src = postPhotoUrl(photoViewList[photoViewIdx]);
+  $('photoView').classList.remove('hidden');
+}
+$('photoView').addEventListener('click', (e) => {
+  if (e.target.closest('.photo-view-close') || photoViewList.length < 2) return $('photoView').classList.add('hidden');
+  photoViewIdx = (photoViewIdx + 1) % photoViewList.length;
+  $('photoView').querySelector('img').src = postPhotoUrl(photoViewList[photoViewIdx]);
+});
+
+let postState = null;
+function paintPostSheet() {
+  const st = postState;
+  $('postMoods').innerHTML = POST_MOODS.map((m) => `<button type="button" class="chip mood-chip${st.mood === m ? ' active' : ''}" data-m="${m}">${m}</button>`).join('');
+  $('postMoods').querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { st.mood = st.mood === b.dataset.m ? '' : b.dataset.m; paintPostSheet(); }));
+  $('postThumbs').innerHTML = st.photos.map((p, i) => `<div class="post-thumb"><img alt="" src="${esc(p.url)}" /><button type="button" data-i="${i}" aria-label="Убрать фото">✕</button></div>`).join('')
+    + (st.photos.length < 4 ? '<button type="button" class="post-thumb post-add" id="postAddPhoto">＋<span>Фото</span></button>' : '');
+  $('postThumbs').querySelectorAll('.post-thumb button[data-i]').forEach((b) => b.addEventListener('click', () => { st.photos.splice(Number(b.dataset.i), 1); paintPostSheet(); }));
+  $('postAddPhoto')?.addEventListener('click', () => $('postFile').click());
+  $('postVis').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.vis === st.vis));
+  $('postVisHint').textContent = st.vis === 'custom' ? `Выбрано друзей: ${st.visTo.length}. Тренировку и пост увидят только они.`
+    : st.vis === 'private' ? 'Пост увидишь только ты: у себя в профиле.' : 'Пост и тренировку увидят все твои друзья.';
+}
+function openPostEditor(w) {
+  if (!w) return;
+  if (w.source === 'strava') { alertMsg('Тренировки из Strava закрыты от всех. Дополни запись и сохрани её, тогда можно будет выложить пост.'); return; }
+  postState = {
+    w, mood: w.post?.mood || '', vis: w.visibility === 'private' && !w.post ? 'public' : (w.visibility || 'public'), visTo: w.visible_to || [],
+    photos: (w.post?.photos || []).map((id) => ({ id, url: postPhotoUrl(id) })),
+  };
+  const lines = buildDetailLines(w).filter((l) => !l.startsWith('Самочувствие') && !l.startsWith('RPE')).slice(0, 7);
+  $('postPreview').innerHTML = `<div class="post-day-head">${ico(entryKindIco(w))} ${esc(formatWithWeekday(normDate(w.date)))} · ${esc(entryKindLabel(w))}</div>${lines.length ? `<div class="wk-body">${esc(lines.join('\n'))}</div>` : ''}`;
+  $('postText').value = w.post?.text || '';
+  $('postStatus').textContent = '';
+  $('postSave').textContent = w.post ? 'Сохранить пост' : 'Опубликовать';
+  $('postSave').disabled = false;
+  $('postDelete').classList.toggle('hidden', !w.post);
+  paintPostSheet();
+  $('postSheet').classList.remove('hidden');
+}
+$('postFile').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!postState) return;
+  for (const f of files) {
+    if (postState.photos.length >= 4) break;
+    try {
+      const data = await compressImage(f);
+      postState.photos.push({ data, url: data });
+    } catch (err) { $('postStatus').textContent = 'Не получилось открыть это фото. Попробуй другое.'; }
+  }
+  paintPostSheet();
+});
+$('postVis').querySelectorAll('.seg-btn').forEach((b) => b.addEventListener('click', () => {
+  if (!postState) return;
+  if (b.dataset.vis !== 'custom') { postState.vis = b.dataset.vis; paintPostSheet(); return; }
+  openFriendPicker(postState.visTo, (ids) => { if (ids.length) { postState.vis = 'custom'; postState.visTo = ids; } paintPostSheet(); });
+}));
+function closePostSheet() { $('postSheet').classList.add('hidden'); postState = null; }
+$('postCancel').addEventListener('click', closePostSheet);
+$('postSheet').addEventListener('click', (e) => { if (e.target === $('postSheet')) closePostSheet(); });
+$('postSave').addEventListener('click', async () => {
+  const st = postState;
+  if (!st) return;
+  const text = $('postText').value.trim();
+  if (!text && !st.mood && !st.photos.length) { $('postStatus').textContent = 'Пост пустой: напиши пару слов или добавь фото.'; return; }
+  $('postSave').disabled = true;
+  $('postStatus').textContent = st.photos.some((p) => p.data) ? 'Загружаю фото…' : 'Сохраняю…';
+  try {
+    const { workout } = await api(`/api/workouts/${st.w.id}/post`, {
+      method: 'POST', timeout: 90000,
+      body: JSON.stringify({ text, mood: st.mood, keep: st.photos.filter((p) => p.id).map((p) => p.id), add: st.photos.filter((p) => p.data).map((p) => p.data), visibility: st.vis, visible_to: st.vis === 'custom' ? st.visTo : [] }),
+    });
+    if (currentEditWorkout && currentEditWorkout.id === workout.id) Object.assign(currentEditWorkout, { post: workout.post, visibility: workout.visibility, visible_to: workout.visible_to });
+    closePostSheet();
+    haptic('success');
+    try { await loadMyWorkouts(); refreshAfterWorkoutChange?.(); } catch (e) { /* не страшно */ }
+    showDialog({ icon: 'info', title: st.vis === 'private' ? 'Пост сохранён' : 'Пост опубликован 🎉', text: st.vis === 'private' ? 'Он виден только тебе, в профиле.' : 'Друзья увидят его в ленте, а ты - у себя в профиле.', ok: 'Ок' });
+  } catch (err) {
+    $('postSave').disabled = false;
+    $('postStatus').textContent = err.data?.error || 'Не получилось опубликовать. Попробуй ещё раз.';
+  }
+});
+$('postDelete').addEventListener('click', async () => {
+  const st = postState;
+  if (!st) return;
+  if (!(await confirmAsk({ icon: 'trash', title: 'Убрать пост?', text: 'Фото и текст поста удалятся. Сама запись останется.', ok: 'Убрать', danger: true }))) return;
+  try {
+    const { workout } = await api(`/api/workouts/${st.w.id}/post`, { method: 'DELETE' });
+    if (currentEditWorkout && currentEditWorkout.id === workout.id) currentEditWorkout.post = null;
+    closePostSheet();
+    try { await loadMyWorkouts(); refreshAfterWorkoutChange?.(); } catch (e) { /* не страшно */ }
+  } catch (err) { $('postStatus').textContent = 'Не получилось убрать пост.'; }
+});
+$('editPostBtn').addEventListener('click', () => { if (currentEditWorkout) openPostEditor(currentEditWorkout); });
+
+// Мои посты в профиле (счётчики реакций подтягиваем отдельно - в списке записей их нет)
+async function renderMyPosts() {
+  const card = $('myPostsCard');
+  if (!card) return;
+  const posts = myWorkouts.filter((w) => w.post && (w.post.text || w.post.mood || (w.post.photos || []).length))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.session || 1) - (a.session || 1));
+  card.classList.toggle('hidden', !posts.length);
+  if (!posts.length) return;
+  $('myPostsCount').textContent = String(posts.length);
+  const box = $('myPostsList');
+  box.innerHTML = '';
+  const shown = posts.slice(0, 10);
+  shown.forEach((w) => box.appendChild(buildWorkoutCard(w, { showAuthor: false })));
+  // реакции и комментарии: свежие данные с сервера, карточки заменяем по месту
+  shown.forEach(async (w) => {
+    try {
+      const { workout } = await api(`/api/friends/workouts/${w.id}`);
+      const old = box.querySelector('#wk-' + w.id);
+      if (old) old.replaceWith(buildWorkoutCard({ ...workout, date: normDate(workout.date) }, { showAuthor: false }));
+    } catch (e) { /* не страшно: останутся карточки без счётчиков */ }
+  });
+}
+
 // ---------- Все старты: полная история соревнований (не только рекорды) ----------
 function plural(n, one, few, many) {
   const a = Math.abs(n) % 100, b = a % 10;
